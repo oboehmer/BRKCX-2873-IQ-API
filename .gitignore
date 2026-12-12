@@ -1,0 +1,16 @@
+# secrets and local config (tokens)
+.env
+.mcp.json
+
+# reference material kept outside this repo
+/specs
+CLEU 2027-IQ-API-Breakout.docx
+~$*
+
+# python / editor / OS
+.venv/
+__pycache__/
+.mypy_cache/
+.vscode/
+.DS_Store
+estate.csv
