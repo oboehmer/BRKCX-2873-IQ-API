@@ -1,0 +1,45 @@
+
+
+import nac_pr
+
+
+def asset(serial, level):
+    return {"serial": serial, "model": "C9300", "criticality": {"importance": level}}
+
+
+def facts(name, frozen=False, team="Campus Core"):
+    return {"name": name, "site": "fra", "team": team, "service": "svc", "window": "Sat 02:00-04:00 UTC",
+            "reviewer": "me", "frozen": frozen}
+
+
+AFFECTED = [asset("A", "CRITICAL"), asset("B", "CRITICAL"), asset("C", "HIGH"), asset("D", "HIGH"), asset("E", "LOW")]
+CMDB = {"A": facts("sw-1"), "B": facts("sw-2", frozen=True), "C": facts("sw-3", team="Data Center"), "E": facts("sw-5")}
+
+
+def test_split_keeps_importance_order():
+    plan = nac_pr.build_plan(AFFECTED, CMDB, None, wave_size=2)
+    assert [d.serial for d in plan.wave] == ["A", "C"]
+    assert [d.serial for d in plan.later] == ["E"]
+    assert [d.serial for d in plan.frozen] == ["B"]
+    assert [d.serial for d in plan.unknown] == ["D"]
+
+
+def test_labels_and_reviewers():
+    plan = nac_pr.build_plan(AFFECTED, CMDB, None, wave_size=2)
+    assert nac_pr.owner_labels(plan) == ["owner:campus-core", "owner:data-center"]
+    assert nac_pr.reviewers(plan) == ["me"]
+
+
+def test_write_then_rerun_skips_done(tmp_path):
+    plan = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2)
+    nac_pr.write_files(plan, tmp_path)
+    assert "sequence_numbers: true" in (tmp_path / "data/devices/sw-1.nac.yaml").read_text()
+    again = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2)
+    assert [d.serial for d in again.done] == ["A", "C"]
+    assert [d.serial for d in again.wave] == ["E"]
+
+
+def test_body_lists_every_group():
+    body = nac_pr.pr_body(nac_pr.build_plan(AFFECTED, CMDB, None, wave_size=2), total=5)
+    for text in ("sw-1", "Held back: change freeze", "Not in the CMDB", "Later waves", "Not expressible"):
+        assert text in body

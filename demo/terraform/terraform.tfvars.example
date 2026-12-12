@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (gitignored) and fill in.
+github_repo  = "your-github-user/brkcx-2873-nac-demo" # the private network-as-code repo
+budget_email = "you@example.com"
+# region        = "eu-central-1"
+# allowed_cidrs = ["0.0.0.0/0"]
