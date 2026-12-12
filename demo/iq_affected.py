@@ -3,8 +3,6 @@
 The rule is identified by its evaluationKey (the procedure ID), not by the finding text.
 """
 
-
-
 from iq_api import IQClient
 
 FINDINGS = "/api/assessment/v1/findings"
@@ -29,7 +27,7 @@ def fetch_assets(iq: IQClient, ids: list) -> list:
     """Asset records for the IDs, fetched in small filter chunks."""
     assets = []
     for i in range(0, len(ids), CHUNK):
-        flt = " || ".join(f'id == "{x}"' for x in ids[i:i + CHUNK])
+        flt = " || ".join(f'id == "{x}"' for x in ids[i : i + CHUNK])
         assets += iq.list(ASSETS, filter=flt, max=100, select=ASSET_FIELDS)
     return assets
 

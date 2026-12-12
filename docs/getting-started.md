@@ -99,7 +99,7 @@ with IQClient() as iq:
     total = iq.count("/api/asset/v1/physicalAssets", filter='status == "LATEST_INSTALLED"')
     for asset in iq.paginate("/api/asset/v1/physicalAssets", max=50, limit=200):
         ...
-    iq.post("/api/iam/v1/apiKeys", json={...})        # also put / patch / delete
+    iq.post("/api/iam/v1/apiKeys", json={...})  # also put / patch / delete
 ```
 
 - `get/post/put/patch/delete(path, **query)` return parsed JSON.

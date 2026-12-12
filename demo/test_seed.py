@@ -1,7 +1,5 @@
-
-
-import seed_plan
 import seed_netbox
+import seed_plan
 
 
 def fake_devices(counts=None):
@@ -9,8 +7,14 @@ def fake_devices(counts=None):
     out = []
     for imp, n in counts.items():
         for i in range(n):
-            out.append({"serial": f"{imp[:2]}{i:04d}", "model": "C9300-24UX" if i % 2 else "C9500-40X",
-                        "criticality": {"importance": imp}, "hostname": None})
+            out.append(
+                {
+                    "serial": f"{imp[:2]}{i:04d}",
+                    "model": "C9300-24UX" if i % 2 else "C9500-40X",
+                    "criticality": {"importance": imp},
+                    "hostname": None,
+                }
+            )
     return out
 
 
@@ -18,7 +22,7 @@ def test_plan_is_deterministic_and_respects_quotas():
     a = seed_plan.build_plan(fake_devices())
     b = seed_plan.build_plan(fake_devices())
     assert [p.serial for p in a["seeded"]] == [p.serial for p in b["seeded"]]
-    by_imp = {}
+    by_imp: dict[str, int] = {}
     for p in a["seeded"]:
         by_imp[p.importance] = by_imp.get(p.importance, 0) + 1
     assert by_imp["CRITICAL"] == seed_plan.QUOTA["CRITICAL"] - seed_plan.UNKNOWN_TO_CMDB
@@ -83,5 +87,8 @@ def test_seeding_twice_creates_no_duplicates():
 
 
 def test_token_scheme():
-    assert seed_netbox.NetBox("http://x", "nbt_abc.def").http.headers["Authorization"].startswith("Bearer ")
-    assert seed_netbox.NetBox("http://x", "0123456789").http.headers["Authorization"].startswith("Token ")
+    def auth(token):
+        return str(seed_netbox.NetBox("http://x", token).http.headers["Authorization"])
+
+    assert auth("nbt_abc.def").startswith("Bearer ")
+    assert auth("0123456789").startswith("Token ")

@@ -1,5 +1,3 @@
-
-
 import nac_pr
 
 
@@ -8,8 +6,15 @@ def asset(serial, level):
 
 
 def facts(name, frozen=False, team="Campus Core"):
-    return {"name": name, "site": "fra", "team": team, "service": "svc", "window": "Sat 02:00-04:00 UTC",
-            "reviewer": "me", "frozen": frozen}
+    return {
+        "name": name,
+        "site": "fra",
+        "team": team,
+        "service": "svc",
+        "window": "Sat 02:00-04:00 UTC",
+        "reviewer": "me",
+        "frozen": frozen,
+    }
 
 
 AFFECTED = [asset("A", "CRITICAL"), asset("B", "CRITICAL"), asset("C", "HIGH"), asset("D", "HIGH"), asset("E", "LOW")]

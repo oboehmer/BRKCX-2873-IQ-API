@@ -1,5 +1,7 @@
 """Offline tests for iq_api (no network): the HTTP layer is stubbed."""
 
+import json
+
 import pytest
 import requests
 
@@ -9,7 +11,7 @@ from iq_api import IQClient, IQError
 def make_response(status=200, json_body=None, headers=None):
     response = requests.Response()
     response.status_code = status
-    response._content = b"" if json_body is None else requests.compat.json.dumps(json_body).encode()
+    response._content = b"" if json_body is None else json.dumps(json_body).encode()
     response.headers.update(headers or {})
     return response
 
@@ -83,8 +85,10 @@ def test_params_are_cleaned(client):
 
 
 def test_paginate_follows_link_header(client):
-    page1 = make_response(json_body={"items": [{"id": 1}, {"id": 2}]},
-                          headers={"Link": '</api/asset/v1/physicalAssets?max=2&after=abc>; rel="next"'})
+    page1 = make_response(
+        json_body={"items": [{"id": 1}, {"id": 2}]},
+        headers={"Link": '</api/asset/v1/physicalAssets?max=2&after=abc>; rel="next"'},
+    )
     page2 = make_response(json_body={"items": [{"id": 3}]})
     client.session.request = Stub(page1, page2)
 
@@ -92,12 +96,12 @@ def test_paginate_follows_link_header(client):
 
     assert [i["id"] for i in items] == [1, 2, 3]
     assert client.session.request.calls[1][1] == (
-        "https://us-west-2.iq.cisco.com/api/asset/v1/physicalAssets?max=2&after=abc")
+        "https://us-west-2.iq.cisco.com/api/asset/v1/physicalAssets?max=2&after=abc"
+    )
 
 
 def test_paginate_limit_stops_early(client):
-    page1 = make_response(json_body={"items": [{"id": 1}, {"id": 2}]},
-                          headers={"Link": '</next>; rel="next"'})
+    page1 = make_response(json_body={"items": [{"id": 1}, {"id": 2}]}, headers={"Link": '</next>; rel="next"'})
     client.session.request = Stub(page1)
     assert len(client.list("/x", limit=1)) == 1
     assert len(client.session.request.calls) == 1
@@ -110,8 +114,9 @@ def test_count(client):
 
 def test_problem_document_becomes_iqerror(client):
     problem = {"title": "Validation Failed", "detail": "bad", "errors": [{"code": "REQUIRED_FIELD"}]}
-    client.session.request = Stub(make_response(
-        422, problem, {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"}))
+    client.session.request = Stub(
+        make_response(422, problem, {"traceparent": "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01"})
+    )
     with pytest.raises(IQError) as exc:
         client.get("/x")
     assert exc.value.status == 422
@@ -123,4 +128,3 @@ def test_region_signal_error(client):
     client.session.request = Stub(make_response(400, {"error": "Missing required region signal"}))
     with pytest.raises(IQError, match="Missing required region signal"):
         client.get("/x")
-

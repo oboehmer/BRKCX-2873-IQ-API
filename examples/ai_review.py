@@ -15,7 +15,8 @@ Notes: the demo key needs a role that may change data for an APPROVE to take eff
 
 import argparse
 import json
-from typing import Callable, Optional
+from collections.abc import Callable
+from typing import Any
 
 from iq_api import IQClient, IQError
 
@@ -34,13 +35,13 @@ USE_CASES = {
 
 
 def invoke(iq: IQClient, prompt: str, interactive: bool = True) -> dict:
-    body = {"profile": PROFILE, "prompt": prompt}
+    body: dict[str, Any] = {"profile": PROFILE, "prompt": prompt}
     if interactive:
         body.update(approvalMode="INTERACTIVE", state={"mode": "RUN"})
     return iq.post("/api/ai/v1/invoke", json=body)
 
 
-def approval_block(envelope: dict) -> Optional[dict]:
+def approval_block(envelope: dict) -> dict | None:
     """The paused operation call, or None when the run completed without needing approval."""
     blocks = envelope.get("blocks") or []
     if blocks and blocks[-1].get("_type") == "ai.approvalBlock":
@@ -56,8 +57,9 @@ def show(envelope: dict) -> None:
 
 def describe(block: dict) -> str:
     target = block.get("targetName") or block.get("targetId") or "-"
-    return (f"The agent wants to run {block.get('action')} on {target}\n"
-            f"  arguments: {json.dumps(block.get('arguments'))}")
+    return (
+        f"The agent wants to run {block.get('action')} on {target}\n  arguments: {json.dumps(block.get('arguments'))}"
+    )
 
 
 def decide(block: dict, decision: str = "ask", ask: Callable[[str], str] = input) -> dict:
@@ -77,11 +79,14 @@ def run(iq: IQClient, prompt: str, decision: str = "ask", ask: Callable[[str], s
     if block is None:
         show(envelope)
         return envelope
-    result = iq.post("/api/ai/v1/resume", json={
-        "runId": envelope["runId"],
-        "resumeToken": block["resumeToken"],
-        "decision": decide(block, decision, ask),
-    })
+    result = iq.post(
+        "/api/ai/v1/resume",
+        json={
+            "runId": envelope["runId"],
+            "resumeToken": block["resumeToken"],
+            "decision": decide(block, decision, ask),
+        },
+    )
     show(result)
     return result
 
@@ -90,7 +95,9 @@ if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("usecase", choices=sorted(USE_CASES))
     ap.add_argument("--decision", choices=["ask", "approve", "deny"], default="ask")
-    ap.add_argument("--propose-only", action="store_true", help="default approval mode: print the proposal, change nothing")
+    ap.add_argument(
+        "--propose-only", action="store_true", help="default approval mode: print the proposal, change nothing"
+    )
     args = ap.parse_args()
     try:
         with IQClient(timeout=180) as iq:
@@ -99,4 +106,4 @@ if __name__ == "__main__":
             else:
                 run(iq, USE_CASES[args.usecase], args.decision)
     except IQError as err:
-        raise SystemExit(f"IQ API error: {err}")
+        raise SystemExit(f"IQ API error: {err}") from err

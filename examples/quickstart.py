@@ -47,4 +47,4 @@ if __name__ == "__main__":
             demo_pagination(iq)
             demo_error_handling(iq)
     except IQError as err:
-        raise SystemExit(f"IQ API error: {err}")
+        raise SystemExit(f"IQ API error: {err}") from err

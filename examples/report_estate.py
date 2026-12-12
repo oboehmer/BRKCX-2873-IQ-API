@@ -1,6 +1,7 @@
 """BRKCX-2873: summarize the physical-asset estate and export it to CSV (read-only).
 
-Run:  uv run python examples/report_estate.py [--filter 'criticality.importance == "CRITICAL"'] [--limit N] [--out estate.csv]
+Run:  uv run python examples/report_estate.py [--filter 'criticality.importance == "CRITICAL"']
+                                              [--limit N] [--out estate.csv]
 """
 
 import argparse

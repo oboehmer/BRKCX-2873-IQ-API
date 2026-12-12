@@ -15,14 +15,15 @@ Configuration (arguments win over environment / .env):
 """
 
 import os
+from collections.abc import Iterator
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Optional
+from typing import Any
 from urllib.parse import urljoin, urlparse
 
 import requests
+from dotenv import find_dotenv, load_dotenv
 from requests.adapters import HTTPAdapter
 from urllib3.util.retry import Retry
-from dotenv import find_dotenv, load_dotenv
 
 # Load .env next to this module, else found from the cwd upward; real env vars take precedence
 load_dotenv(Path(__file__).resolve().parent / ".env") or load_dotenv(find_dotenv(usecwd=True))
@@ -38,15 +39,16 @@ GLOBAL_HOST = "iq.cisco.com"
 class IQError(Exception):
     """An IQ API call failed. Carries the parsed problem document where available."""
 
-    def __init__(self, message: str, status: Optional[int] = None, problem: Optional[dict] = None,
-                 trace_id: Optional[str] = None):
+    def __init__(
+        self, message: str, status: int | None = None, problem: dict | None = None, trace_id: str | None = None
+    ):
         super().__init__(message)
         self.status = status
         self.problem = problem or {}
         self.trace_id = trace_id
 
     @property
-    def codes(self) -> List[str]:
+    def codes(self) -> list[str]:
         """``errors[].code`` values; branch on these rather than on message text."""
         return [e.get("code") for e in self.problem.get("errors", []) if e.get("code")]
 
@@ -56,9 +58,9 @@ class IQClient:
 
     def __init__(
         self,
-        region: Optional[str] = None,
-        token: Optional[str] = None,
-        host: Optional[str] = None,
+        region: str | None = None,
+        token: str | None = None,
+        host: str | None = None,
         timeout: float = 30,
     ):
         self.region = (region or os.getenv("IQ_REGION") or "US").upper()
@@ -79,8 +81,13 @@ class IQClient:
         self.base_url = host.rstrip("/")
         self.session = requests.Session()
         # Retry idempotent reads on rate limits / transient errors, honouring Retry-After
-        retry = Retry(total=3, backoff_factor=1, status_forcelist=(429, 502, 503, 504),
-                      allowed_methods=("GET",), respect_retry_after_header=True)
+        retry = Retry(
+            total=3,
+            backoff_factor=1,
+            status_forcelist=(429, 502, 503, 504),
+            allowed_methods=("GET",),
+            respect_retry_after_header=True,
+        )
         self.session.mount("https://", HTTPAdapter(max_retries=retry))
         self.session.headers.update({"Authorization": f"Bearer {token}", "Accept": "application/json"})
         if urlparse(self.base_url).hostname == GLOBAL_HOST:
@@ -89,7 +96,7 @@ class IQClient:
     # -- low level -----------------------------------------------------------------------------
 
     @staticmethod
-    def _clean_params(params: Dict[str, Any]) -> Dict[str, Any]:
+    def _clean_params(params: dict[str, Any]) -> dict[str, Any]:
         out = {}
         for key, value in params.items():
             if value is None:
@@ -101,13 +108,23 @@ class IQClient:
             out[key] = value
         return out
 
-    def request(self, method: str, path: str, params: Optional[Dict[str, Any]] = None,
-                json: Any = None, headers: Optional[Dict[str, str]] = None) -> requests.Response:
+    def request(
+        self,
+        method: str,
+        path: str,
+        params: dict[str, Any] | None = None,
+        json: Any = None,
+        headers: dict[str, str] | None = None,
+    ) -> requests.Response:
         url = urljoin(self.base_url + "/", path.lstrip("/")) if not path.startswith("http") else path
         try:
             response = self.session.request(
-                method.upper(), url, params=self._clean_params(params or {}), json=json,
-                headers=headers, timeout=self.timeout,
+                method.upper(),
+                url,
+                params=self._clean_params(params or {}),
+                json=json,
+                headers=headers,
+                timeout=self.timeout,
             )
         except requests.RequestException as exc:
             raise IQError(f"{method.upper()} {url} failed: {exc}") from exc
@@ -118,8 +135,8 @@ class IQClient:
 
     @staticmethod
     def _raise(response: requests.Response, method: str, url: str) -> None:
-        trace_id = (response.headers.get("traceparent") or "").split("-")[1:2]
-        trace_id = trace_id[0] if trace_id else None
+        parts = (response.headers.get("traceparent") or "").split("-")
+        trace_id = parts[1] if len(parts) > 1 else None
         try:
             problem = response.json()
         except ValueError:
@@ -130,7 +147,9 @@ class IQClient:
         raise IQError(
             f"{method.upper()} {url} -> {response.status_code}: {detail}"
             + (f" (trace {trace_id})" if trace_id else ""),
-            status=response.status_code, problem=problem, trace_id=trace_id,
+            status=response.status_code,
+            problem=problem,
+            trace_id=trace_id,
         )
 
     # -- verbs ---------------------------------------------------------------------------------
@@ -157,7 +176,7 @@ class IQClient:
 
     # -- collections ---------------------------------------------------------------------------
 
-    def paginate(self, path: str, limit: Optional[int] = None, **params: Any) -> Iterator[dict]:
+    def paginate(self, path: str, limit: int | None = None, **params: Any) -> Iterator[dict]:
         """Yield items across pages by following the ``Link: rel="next"`` header.
 
         ``max`` is the page size; ``limit`` caps the total number of items yielded.
@@ -176,11 +195,11 @@ class IQClient:
                 return
             response = self.request("GET", next_link)
 
-    def list(self, path: str, limit: Optional[int] = None, **params: Any) -> List[dict]:
+    def list(self, path: str, limit: int | None = None, **params: Any) -> list[dict]:
         """Like :meth:`paginate` but returns a list."""
         return list(self.paginate(path, limit=limit, **params))
 
-    def count(self, path: str, filter: Optional[str] = None) -> int:
+    def count(self, path: str, filter: str | None = None) -> int:
         """Number of records matching ``filter`` (uses ``count=true&max=0``)."""
         return self.get(path, filter=filter, count=True, max=0)["count"]
 

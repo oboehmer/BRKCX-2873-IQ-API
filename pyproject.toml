@@ -3,11 +3,11 @@ name = "iq-api"
 version = "0.1.0"
 description = "Minimal Cisco IQ API client and the demo code for Cisco Live BRKCX-2873"
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.10"
 dependencies = ["requests>=2.31", "python-dotenv>=1.0"]
 
 [dependency-groups]
-dev = ["pytest>=8"]
+dev = ["pytest>=8", "ruff>=0.8", "mypy>=1.13", "types-requests", "pre-commit>=4"]
 
 [build-system]
 requires = ["hatchling"]
@@ -20,3 +20,19 @@ packages = ["iq_api"]
 testpaths = ["tests", "demo"]
 # the example and demo scripts are plain modules, not part of the package
 pythonpath = ["examples", "demo"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM"]
+
+[tool.mypy]
+python_version = "3.10"
+files = ["iq_api", "examples", "demo", "tests"]
+warn_unused_ignores = true
+warn_redundant_casts = true
+check_untyped_defs = true
+explicit_package_bases = true
+mypy_path = "examples:demo"

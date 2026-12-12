@@ -11,7 +11,7 @@ Cisco IQ has no sandbox. Every call acts on your account's real data. The client
 
 ## Install
 
-Needs Python 3.9+ and [uv](https://docs.astral.sh/uv/).
+Needs Python 3.10+ and [uv](https://docs.astral.sh/uv/).
 
 ```bash
 uv sync
@@ -84,6 +84,13 @@ uv run pytest
 ```
 
 All tests run offline.
+
+## Develop
+
+```bash
+uv run pre-commit install    # ruff, ruff format and mypy run before every commit
+uv run pre-commit run --all-files
+```
 
 ## Layout
 

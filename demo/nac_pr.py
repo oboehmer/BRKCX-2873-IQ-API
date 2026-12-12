@@ -3,9 +3,12 @@
 Finds the devices that fail the IQ rule "Service Sequence Numbers", joins them with the NetBox CMDB by serial,
 and prepares wave 1 as a change to the nac-iosxe YAML: `service.sequence_numbers: true` for each device.
 
-  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo           # dry run: show the PR, change nothing
-  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo --write   # also write the YAML files
-  uv run python demo/nac_pr.py ... --pr                                               # also branch, commit, push, open the PR
+  # dry run: show the PR, change nothing
+  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo
+  # also write the YAML files
+  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo --write
+  # also branch, commit, push, open the PR
+  uv run python demo/nac_pr.py ... --pr
 
 Read-only towards IQ and NetBox. Without --write nothing is touched; without --pr nothing is pushed.
 Needs IQ_TOKEN (see .env), NETBOX_URL and NETBOX_TOKEN.
@@ -16,11 +19,11 @@ import os
 import subprocess
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import List, Optional
 
 import iq_affected
-from iq_api import IQClient
 from seed_netbox import FREEZE_TAG, NetBox, load_env
+
+from iq_api import IQClient
 
 WAVE_SIZE = 10
 UNKNOWN_SHOWN = 10  # rows of the "not in the CMDB" table; the rest is counted
@@ -38,6 +41,7 @@ NOT_EXPRESSIBLE = [
 @dataclass
 class Device:
     """One IQ-affected device, with what the CMDB knows about it (if anything)."""
+
     serial: str
     model: str
     importance: str
@@ -54,17 +58,19 @@ class Device:
 
 @dataclass
 class Plan:
-    wave: List[Device] = field(default_factory=list)
-    later: List[Device] = field(default_factory=list)      # eligible, but beyond the wave size
-    frozen: List[Device] = field(default_factory=list)
-    unknown: List[Device] = field(default_factory=list)    # no CMDB entry
-    done: List[Device] = field(default_factory=list)       # YAML already enables it
+    wave: list[Device] = field(default_factory=list)
+    later: list[Device] = field(default_factory=list)  # eligible, but beyond the wave size
+    frozen: list[Device] = field(default_factory=list)
+    unknown: list[Device] = field(default_factory=list)  # no CMDB entry
+    done: list[Device] = field(default_factory=list)  # YAML already enables it
 
 
 def cmdb_index(nb: NetBox) -> dict:
     """Serial -> NetBox facts, with the owner's GitHub reviewer taken from the tenant."""
-    reviewers = {t["id"]: (t.get("custom_fields") or {}).get("github_reviewer") or ""
-                 for t in nb.get("tenancy/tenants", limit=1000)["results"]}
+    reviewers = {
+        t["id"]: (t.get("custom_fields") or {}).get("github_reviewer") or ""
+        for t in nb.get("tenancy/tenants", limit=1000)["results"]
+    }
     index = {}
     for d in nb.get("dcim/devices", limit=1000)["results"]:
         if not d.get("serial"):
@@ -72,10 +78,14 @@ def cmdb_index(nb: NetBox) -> dict:
         tenant = d.get("tenant") or {}
         cf = d.get("custom_fields") or {}
         index[d["serial"]] = {
-            "name": d["name"], "site": (d.get("site") or {}).get("slug", ""), "team": tenant.get("name", ""),
-            "service": cf.get("service") or "", "window": cf.get("maintenance_window") or "",
+            "name": d["name"],
+            "site": (d.get("site") or {}).get("slug", ""),
+            "team": tenant.get("name", ""),
+            "service": cf.get("service") or "",
+            "window": cf.get("maintenance_window") or "",
             "reviewer": reviewers.get(tenant.get("id"), ""),
-            "frozen": any(t["slug"] == FREEZE_TAG for t in d.get("tags", []))}
+            "frozen": any(t["slug"] == FREEZE_TAG for t in d.get("tags", [])),
+        }
     return index
 
 
@@ -84,23 +94,25 @@ def device_file(name: str) -> str:
 
 
 def render_yaml(name: str) -> str:
-    return ("---\n"
-            "iosxe:\n"
-            "  devices:\n"
-            f"    - name: {name}\n"
-            "      configuration:\n"
-            "        service:\n"
-            "          sequence_numbers: true\n")
+    return (
+        "---\n"
+        "iosxe:\n"
+        "  devices:\n"
+        f"    - name: {name}\n"
+        "      configuration:\n"
+        "        service:\n"
+        "          sequence_numbers: true\n"
+    )
 
 
-def already_done(repo: Optional[Path], name: str) -> bool:
+def already_done(repo: Path | None, name: str) -> bool:
     if repo is None:
         return False
     path = repo / device_file(name)
     return path.exists() and "sequence_numbers: true" in path.read_text()
 
 
-def build_plan(affected: list, cmdb: dict, repo: Optional[Path], wave_size: int = WAVE_SIZE) -> Plan:
+def build_plan(affected: list, cmdb: dict, repo: Path | None, wave_size: int = WAVE_SIZE) -> Plan:
     """Split IQ's affected devices (most critical first) into wave, later, frozen, unknown, done."""
     plan = Plan()
     for asset in affected:
@@ -144,32 +156,45 @@ def pr_body(plan: Plan, total: int) -> str:
         "",
         "## Wave 1",
         "| Device | Serial | Model | IQ importance | Owner | Service | Deploy window |",
-        "|---|---|---|---|---|---|---|"]
+        "|---|---|---|---|---|---|---|",
+    ]
     for d in plan.wave:
         lines.append(f"| {d.name} | {d.serial} | {d.model} | {d.importance} | {d.team} | {d.service} | {d.window} |")
-    lines += ["", "Each device gets `service.sequence_numbers: true` in the nac-iosxe data model. "
-                  "CI validates the files against the nac-iosxe schema.", ""]
+    lines += [
+        "",
+        "Each device gets `service.sequence_numbers: true` in the nac-iosxe data model. "
+        "CI validates the files against the nac-iosxe schema.",
+        "",
+    ]
     if plan.frozen:
-        lines += [f"## Held back: change freeze ({len(plan.frozen)})",
-                  "| Device | Serial | IQ importance | Owner |", "|---|---|---|---|"]
+        lines += [
+            f"## Held back: change freeze ({len(plan.frozen)})",
+            "| Device | Serial | IQ importance | Owner |",
+            "|---|---|---|---|",
+        ]
         lines += [f"| {d.name} | {d.serial} | {d.importance} | {d.team} |" for d in plan.frozen]
         lines.append("")
     if plan.unknown:
-        by_level = {}
+        by_level: dict[str, int] = {}
         for d in plan.unknown:
             by_level[d.importance] = by_level.get(d.importance, 0) + 1
-        counts = ", ".join(f"{n} {lvl}" for lvl, n in sorted(by_level.items(), key=lambda kv: iq_affected.IMPORTANCE_ORDER.get(kv[0], 9)))
-        lines += [f"## Not in the CMDB ({len(plan.unknown)}: {counts})",
-                  "IQ reports these devices, NetBox does not know them. No owner, no window: left out. Most important first:",
-                  "| Serial | Model | IQ importance |", "|---|---|---|"]
+        counts = ", ".join(
+            f"{n} {lvl}"
+            for lvl, n in sorted(by_level.items(), key=lambda kv: iq_affected.IMPORTANCE_ORDER.get(kv[0], 9))
+        )
+        lines += [
+            f"## Not in the CMDB ({len(plan.unknown)}: {counts})",
+            "IQ reports these devices, NetBox does not know them. No owner, no window: left out. Most important first:",
+            "| Serial | Model | IQ importance |",
+            "|---|---|---|",
+        ]
         lines += [f"| {d.serial} | {d.model} | {d.importance} |" for d in plan.unknown[:UNKNOWN_SHOWN]]
         if len(plan.unknown) > UNKNOWN_SHOWN:
             lines.append(f"| ... {len(plan.unknown) - UNKNOWN_SHOWN} more | | |")
         lines.append("")
     if plan.later:
         lines += [f"## Later waves ({len(plan.later)})", "Eligible, not in this wave.", ""]
-    lines += ["## Not expressible in the data model",
-              "No pull request for these IQ findings, review them manually:"]
+    lines += ["## Not expressible in the data model", "No pull request for these IQ findings, review them manually:"]
     lines += [f"- {item}" for item in NOT_EXPRESSIBLE]
     return "\n".join(lines) + "\n"
 
@@ -224,14 +249,17 @@ def main() -> None:
     plan = build_plan(affected, cmdb, repo, args.wave_size)
 
     print(f"IQ: {len(affected)} devices fail '{RULE_NAME}'")
-    print(f"wave {len(plan.wave)}, later {len(plan.later)}, frozen {len(plan.frozen)}, "
-          f"no CMDB entry {len(plan.unknown)}, already done {len(plan.done)}\n")
+    print(
+        f"wave {len(plan.wave)}, later {len(plan.later)}, frozen {len(plan.frozen)}, "
+        f"no CMDB entry {len(plan.unknown)}, already done {len(plan.done)}\n"
+    )
     if not plan.wave:
         print("Nothing to change.")
         return
     print(f"# {pr_title(plan)}\nlabels: {', '.join(owner_labels(plan))}\nreviewers: {', '.join(reviewers(plan))}\n")
     print(pr_body(plan, len(affected)))
     if args.write:
+        assert repo is not None  # checked above
         paths = write_files(plan, repo)
         print(f"wrote {len(paths)} files under {repo / DATA_DIR}")
         if args.pr:
