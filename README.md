@@ -64,7 +64,7 @@ uv run python examples/ai_review.py importance --propose-only
 
 ## Demo: from IQ finding to pull request
 
-IQ reports that "Service sequence-numbers is not enabled" on many devices. `demo/nac_pr.py` finds them,
+IQ reports devices that are vulnerable to IOS-XE Web UI advisories, where Cisco names one mitigation: disable the HTTP server. `demo/nac_pr.py` finds them,
 looks up the owner and change freeze of each device in NetBox (matched by serial), picks the most
 critical devices that may change now, edits the nac-iosxe YAML, and opens a pull request for the owners.
 Nothing is pushed to a device.

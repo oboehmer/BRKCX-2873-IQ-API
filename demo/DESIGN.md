@@ -1,5 +1,10 @@
 # Demo design: IQ finding to network-as-code pull request
 
+> **Update 2026-12-12:** the demo rule changed from the LOW hygiene rule "Service Sequence Numbers" to seven HIGH
+> IOS-XE Web UI advisories (see "Advisory-driven option" below). The mitigation is `system.http.server: false` and
+> `secure_server: false`; 791 devices are affected. The story and tables below still describe the first version
+> (the CMDB, wave and PR mechanics are unchanged). The IQ finding count, the rule ID and the YAML key differ.
+
 Status: draft, decisions from the design discussion (2026-12-12). Nothing here is built yet.
 
 ## Story
@@ -56,6 +61,19 @@ Status: draft, decisions from the design discussion (2026-12-12). Nothing here i
 - NetBox 4.7 needs `Authorization: Bearer nbt_<key>.<token>`; `SUPERUSER_API_TOKEN` is ignored.
 
 - `demo/nac_pr.py` (+ `test_nac_pr.py`): IQ affected devices joined with NetBox by serial; wave 1 = 10 most important devices not in a freeze; writes `data/devices/<name>.nac.yaml` (one file per device) and opens the PR (labels `owner:<team>`, reviewer from the tenant). Dry run by default; `--write` writes files, `--pr` branches, commits, pushes and opens the PR. Re-runs skip devices whose YAML already enables the setting (weekly mode). Generated files pass `nac-validate` against the nac-iosxe schema. The maintenance window is shown as the deploy window in the PR, not evaluated against the clock. The PR step itself is untested (needs your approval).
+
+## Advisory-driven option (investigated 2026-12-12)
+
+Goal: replace the hygiene rule with an advisory finding that has a config mitigation expressible in nac-iosxe.
+
+- Advisory findings: `tags["cisco.assessment.securityAdvisories"] == "true"`; `evaluationKey` = `procedureId` of a `system/v1/procedureDefs` entry, whose `detail[].securityAdvisory` points at the advisory. FAIL = vulnerable configuration present; WARNING = potentially affected. 1560 advisory procedures exist (343 iosxe); structured `remediations` (WORKAROUND/MITIGATION) are almost empty, so the mitigation is only in the advisory text on cisco.com.
+- Most of the biggest IOS-XE advisories say "no workarounds" (software upgrade only), also in the Cisco bulletin.
+- **Fit:** 7 IOS-XE Web UI advisories (HIGH) say "no workarounds ... however, disabling the HTTP Server feature eliminates the attack vector ... `no ip http server` / `no ip http secure-server`": cisco-sa-ios-webui-priv-esc-K8zvEWM, cisco-sa-web-cmdinj2-fOnjk2LD, cisco-sa-webui-PZgQxjfG, cisco-sa-iosxe-webui-rce-uk8BXcUD, cisco-sa-web-cmdinj4-S2TmH7GA, cisco-sa-web-cmdinj3-44st5CcA, cisco-sa-webui-cmdinj-zM283Zdw.
+- 791 devices fail at least one of them (791, 635 x3, 355, 354 x2 devices each); 324 of them are also among the 388 devices of the sequence-numbers rule, so the seeded NetBox can be reused.
+- nac-iosxe: `iosxe.devices[].configuration.system.http.server: false` and `secure_server: false`. Validated with nac-validate.
+- Other mitigations found: SNMP DoS (1034/1004 devices, "a mitigation exists", manual verification, no usable key), Catalyst 4500 CDP TLV (25 devices, `no cdp tlv app`), PnP privilege escalation (TACACS+ command authorization, 951 devices).
+- Caveat for the talk: disabling the HTTP server also removes RESTCONF/HTTPS-based management and the Web UI, so it is a real change with an owner and a window (fits the CMDB story).
+- Not checked: whether the HTTP server really is enabled on each device beyond IQ's FAIL result.
 
 ## Open items
 

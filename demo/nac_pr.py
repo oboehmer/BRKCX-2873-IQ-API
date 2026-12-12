@@ -1,7 +1,8 @@
 """IQ finding -> network-as-code pull request.
 
-Finds the devices that fail the IQ rule "Service Sequence Numbers", joins them with the NetBox CMDB by serial,
-and prepares wave 1 as a change to the nac-iosxe YAML: `service.sequence_numbers: true` for each device.
+Finds the devices that fail the IOS-XE Web UI security advisories in Cisco IQ, joins them with the NetBox CMDB by
+serial, and prepares wave 1 as a change to the nac-iosxe YAML: the mitigation named in the advisories, the HTTP
+server disabled (`system.http.server: false`, `secure_server: false`), for each device.
 
   # dry run: show the PR, change nothing
   uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo
@@ -28,13 +29,14 @@ from iq_api import IQClient
 WAVE_SIZE = 10
 UNKNOWN_SHOWN = 10  # rows of the "not in the CMDB" table; the rest is counted
 DATA_DIR = "data/devices"
-BRANCH = "iq/service-sequence-numbers"
-RULE_NAME = "Service sequence-numbers is not enabled"
+BRANCH = "iq/disable-http-server"
 
-# Findings the nac-iosxe data model has no key for: never turned into a pull request.
+# Findings without a configuration mitigation, or one the nac-iosxe data model cannot express: no pull request.
 NOT_EXPRESSIBLE = [
-    "IP options: neither `ip options drop` nor `ip options ignore` (MEDIUM)",
-    "`file verify auto`, crashinfo collection, SSH strict host key checking",
+    'Advisories that say "no workarounds": the fix is a software upgrade (privilege escalation, arbitrary code '
+    "execution, digital signature bypass and others).",
+    "SNMP denial of service: the mitigation (restrict SNMP access) needs manual verification "
+    "and has no key in the data model.",
 ]
 
 
@@ -52,6 +54,7 @@ class Device:
     window: str = ""
     reviewer: str = ""
     frozen: bool = False
+    advisories: list = field(default_factory=list)
     in_cmdb: bool = False
     done: bool = False
 
@@ -100,8 +103,10 @@ def render_yaml(name: str) -> str:
         "  devices:\n"
         f"    - name: {name}\n"
         "      configuration:\n"
-        "        service:\n"
-        "          sequence_numbers: true\n"
+        "        system:\n"
+        "          http:\n"
+        "            server: false\n"
+        "            secure_server: false\n"
     )
 
 
@@ -109,14 +114,19 @@ def already_done(repo: Path | None, name: str) -> bool:
     if repo is None:
         return False
     path = repo / device_file(name)
-    return path.exists() and "sequence_numbers: true" in path.read_text()
+    return path.exists() and "server: false" in path.read_text()
 
 
 def build_plan(affected: list, cmdb: dict, repo: Path | None, wave_size: int = WAVE_SIZE) -> Plan:
     """Split IQ's affected devices (most critical first) into wave, later, frozen, unknown, done."""
     plan = Plan()
     for asset in affected:
-        dev = Device(serial=asset["serial"], model=asset.get("model") or "", importance=iq_affected.importance(asset))
+        dev = Device(
+            serial=asset["serial"],
+            model=asset.get("model") or "",
+            importance=iq_affected.importance(asset),
+            advisories=asset.get("advisories", []),
+        )
         facts = cmdb.get(dev.serial)
         if facts is None:
             plan.unknown.append(dev)
@@ -145,25 +155,36 @@ def reviewers(plan: Plan) -> list:
 
 
 def pr_title(plan: Plan) -> str:
-    return f"Enable service sequence-numbers on {len(plan.wave)} devices (IQ finding, wave 1)"
+    return f"Disable the HTTP server on {len(plan.wave)} devices (IQ Web UI advisories, wave 1)"
 
 
 def pr_body(plan: Plan, total: int) -> str:
     lines = [
         "## Why",
-        f"Cisco IQ reports **{RULE_NAME}** (LOW) on {total} devices. This pull request fixes wave 1: "
-        f"the {len(plan.wave)} most important devices that the CMDB says may change now.",
+        f"Cisco IQ reports {total} devices that are vulnerable to "
+        f"{len(iq_affected.ADVISORIES)} IOS-XE Web UI advisories "
+        "(all HIGH). Cisco names one mitigation until the software is upgraded: disable the HTTP server feature. "
+        f"This pull request applies it to wave 1, the {len(plan.wave)} most important devices that the CMDB says "
+        "may change now.",
+        "",
+        "Advisories: " + ", ".join(sorted(iq_affected.ADVISORIES.values())),
         "",
         "## Wave 1",
-        "| Device | Serial | Model | IQ importance | Owner | Service | Deploy window |",
-        "|---|---|---|---|---|---|---|",
+        "| Device | Serial | Model | IQ importance | Advisories | Owner | Service | Deploy window |",
+        "|---|---|---|---|---|---|---|---|",
     ]
     for d in plan.wave:
-        lines.append(f"| {d.name} | {d.serial} | {d.model} | {d.importance} | {d.team} | {d.service} | {d.window} |")
+        lines.append(
+            f"| {d.name} | {d.serial} | {d.model} | {d.importance} | {len(d.advisories)} | {d.team} "
+            f"| {d.service} | {d.window} |"
+        )
     lines += [
         "",
-        "Each device gets `service.sequence_numbers: true` in the nac-iosxe data model. "
-        "CI validates the files against the nac-iosxe schema.",
+        "Each device gets `system.http.server: false` and `system.http.secure_server: false` in the nac-iosxe data "
+        "model. CI validates the files against the nac-iosxe schema.",
+        "",
+        "**Impact:** this also turns off the Web UI and everything that uses the HTTP(S) server, such as RESTCONF. "
+        "Owners: confirm that nothing you run depends on it. The permanent fix is the software upgrade.",
         "",
     ]
     if plan.frozen:
@@ -248,7 +269,7 @@ def main() -> None:
     cmdb = cmdb_index(NetBox(os.environ["NETBOX_URL"], os.environ["NETBOX_TOKEN"]))
     plan = build_plan(affected, cmdb, repo, args.wave_size)
 
-    print(f"IQ: {len(affected)} devices fail '{RULE_NAME}'")
+    print(f"IQ: {len(affected)} devices fail at least one of {len(iq_affected.ADVISORIES)} Web UI advisories")
     print(
         f"wave {len(plan.wave)}, later {len(plan.later)}, frozen {len(plan.frozen)}, "
         f"no CMDB entry {len(plan.unknown)}, already done {len(plan.done)}\n"

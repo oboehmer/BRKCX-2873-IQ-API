@@ -38,7 +38,7 @@ def test_labels_and_reviewers():
 def test_write_then_rerun_skips_done(tmp_path):
     plan = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2)
     nac_pr.write_files(plan, tmp_path)
-    assert "sequence_numbers: true" in (tmp_path / "data/devices/sw-1.nac.yaml").read_text()
+    assert "server: false" in (tmp_path / "data/devices/sw-1.nac.yaml").read_text()
     again = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2)
     assert [d.serial for d in again.done] == ["A", "C"]
     assert [d.serial for d in again.wave] == ["E"]
