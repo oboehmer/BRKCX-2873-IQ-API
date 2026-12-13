@@ -46,6 +46,9 @@ class NetBox:
     def post(self, path: str, payload: dict) -> dict:
         return self._check(self.http.post(f"{self.base}/api/{path}/", json=payload, timeout=30))
 
+    def patch(self, path: str, payload: dict) -> dict:
+        return self._check(self.http.patch(f"{self.base}/api/{path}/", json=payload, timeout=30))
+
     def delete(self, path: str, object_id: int) -> None:
         self._check(self.http.delete(f"{self.base}/api/{path}/{object_id}/", timeout=30))
 
@@ -118,6 +121,25 @@ def seed_devices(nb: NetBox, plan: dict, ids: dict) -> int:
             },
         )
     return len(plan["seeded"])
+
+
+# Columns of the device list for the demo: owner and maintenance window next to the serial (the match key)
+DEVICE_COLUMNS = [
+    "name",
+    "status",
+    "tenant",
+    "site",
+    "device_type",
+    "serial",
+    "cf_service",
+    "cf_maintenance_window",
+    "tags",
+]
+
+
+def table_preferences(nb: NetBox) -> None:
+    """Show the demo columns in the device list of the user that owns the token."""
+    nb.patch("users/config", {"tables": {"DeviceTable": {"columns": DEVICE_COLUMNS, "ordering": ["name"]}}})
 
 
 READ_OBJECTS = [
@@ -238,6 +260,7 @@ def main() -> None:
     nb = NetBox(url, token)
     ids = seed_schema(nb, args.reviewer)
     print(f"NetBox: seeded {seed_devices(nb, plan, ids)} devices at {url}")
+    table_preferences(nb)
     if args.readonly_secret:
         store_secret(args.readonly_secret, args.region, {"url": url, "token": readonly_token(nb)})
         print(f"read-only token stored in {args.readonly_secret}")

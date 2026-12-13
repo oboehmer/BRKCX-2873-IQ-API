@@ -84,4 +84,4 @@ Goal: replace the hygiene rule with an advisory finding that has a config mitiga
 
 ## Environment notes (2026-12-12)
 
-- Installed: aws-cli 2.43, terraform 1.12, gh, docker, uv. No AWS profiles configured yet; `gh` is signed in to wwwin-github.cisco.com only.
+- Installed: aws-cli 2.43, terraform 1.12, gh, docker, uv.

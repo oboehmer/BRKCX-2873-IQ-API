@@ -14,3 +14,7 @@ __pycache__/
 .vscode/
 .DS_Store
 estate.csv
+
+# local demo data (real serials, account ids)
+/samples/
+/demo/seed/
