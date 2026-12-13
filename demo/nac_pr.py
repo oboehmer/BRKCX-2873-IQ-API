@@ -5,9 +5,9 @@ serial, and prepares wave 1 as a change to the nac-iosxe YAML: the mitigation na
 server disabled (`system.http.server: false`, `secure_server: false`), for each device.
 
   # dry run: show the PR, change nothing
-  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo
+  uv run python demo/nac_pr.py --nac-repo ../nac-demo
   # also write the YAML files
-  uv run python demo/nac_pr.py --env demo/local/.env --nac-repo ../nac-demo --write
+  uv run python demo/nac_pr.py --nac-repo ../nac-demo --write
   # also branch, commit, push, open the PR
   uv run python demo/nac_pr.py ... --pr
 
@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import iq_affected
-from seed_netbox import FREEZE_TAG, NetBox, load_env
+from seed_netbox import FREEZE_TAG, NetBox, load_default_env, load_env
 
 from iq_api import IQClient
 
@@ -249,8 +249,9 @@ def open_pr(plan: Plan, total: int, repo: Path, paths: list) -> None:
 
 
 def main() -> None:
+    load_default_env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--env", help="env file with NETBOX_URL and NETBOX_TOKEN (and IQ_TOKEN)")
+    ap.add_argument("--env", help="extra env file; .env and demo/local/.env load automatically")
     ap.add_argument("--nac-repo", help="local checkout of the network-as-code repository")
     ap.add_argument("--wave-size", type=int, default=WAVE_SIZE)
     ap.add_argument("--write", action="store_true", help="write the YAML files into --nac-repo")

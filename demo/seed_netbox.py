@@ -1,7 +1,7 @@
 """Seed NetBox with the demo CMDB: devices matched to IQ by serial, with owner, service, window and freeze.
 
   uv run python demo/seed_netbox.py --dry-run                  # show the plan, touch nothing
-  uv run python demo/seed_netbox.py --env demo/local/.env      # seed a local NetBox
+  uv run python demo/seed_netbox.py                            # seed a local NetBox
   uv run python demo/seed_netbox.py --aws-secret brkcx-2873/netbox-admin --reviewer <github-handle>
 
 Safe to run repeatedly: every object is looked up before it is created.
@@ -220,10 +220,19 @@ def load_env(path: str) -> None:
             os.environ.setdefault(key.strip(), value.strip())
 
 
+def load_default_env() -> None:
+    """Load .env (repo root) and demo/local/.env if present; variables already set win."""
+    here = Path(__file__).resolve().parent
+    for path in (here.parent / ".env", here / "local" / ".env"):
+        if path.is_file():
+            load_env(str(path))
+
+
 def main() -> None:
+    load_default_env()
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--dry-run", action="store_true", help="print the plan and exit")
-    ap.add_argument("--env", help="env file with NETBOX_URL and NETBOX_TOKEN (see demo/local/netbox_local.sh)")
+    ap.add_argument("--env", help="extra env file; .env and demo/local/.env load automatically")
     ap.add_argument("--aws-secret", help="Secrets Manager id holding {url, token}, for example brkcx-2873/netbox-admin")
     ap.add_argument("--readonly-secret", help="store a read-only token in this Secrets Manager id")
     ap.add_argument("--region", default=os.getenv("AWS_REGION", "eu-central-1"))

@@ -36,3 +36,4 @@ warn_redundant_casts = true
 check_untyped_defs = true
 explicit_package_bases = true
 mypy_path = "examples:demo"
+exclude = ["demo/netbox_scripts"]  # runs inside NetBox, which is not installed here

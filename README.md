@@ -71,8 +71,8 @@ Nothing is pushed to a device.
 
 ```bash
 demo/local/netbox_local.sh up                                  # NetBox in Docker (or use demo/terraform for AWS)
-uv run python demo/seed_netbox.py --env demo/local/.env         # seed devices from your IQ data
-uv run python demo/nac_pr.py --env demo/local/.env              # dry run: shows the pull request
+uv run python demo/seed_netbox.py       # seed devices from your IQ data
+uv run python demo/nac_pr.py            # dry run: shows the pull request
 ```
 
 Design, decisions and the AWS setup: [demo/DESIGN.md](demo/DESIGN.md).
