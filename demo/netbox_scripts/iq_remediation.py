@@ -25,7 +25,7 @@ class IQRemediation(Script):
             "change in the network-as-code repository."
         )
         commit_default = False
-        scheduling_enabled = True
+        scheduling_enabled = False
 
     remediation = ChoiceVar(choices=REMEDIATIONS, description="Which advisories and which fix")
     wave_size = IntegerVar(description="Devices in this wave", default=10, min_value=1, max_value=50)
