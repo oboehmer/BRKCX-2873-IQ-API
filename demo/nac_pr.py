@@ -22,7 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import iq_affected
-from remediations import DEFAULT, REMEDIATIONS, Remediation, config_paths, render_yaml
+from remediations import DEFAULT, REMEDIATIONS, Remediation, apply_config, config_paths
 from seed_netbox import FREEZE_TAG, NetBox, load_default_env, load_env
 
 from iq_api import IQClient
@@ -92,7 +92,10 @@ def already_done(repo: Path | None, name: str, rem: Remediation) -> bool:
     if repo is None:
         return False
     path = repo / device_file(name)
-    return path.exists() and path.read_text() == render_yaml(name, rem)
+    if not path.exists():
+        return False
+    text = path.read_text()
+    return apply_config(text, name, rem.config) == text
 
 
 def build_plan(
@@ -203,7 +206,7 @@ def write_files(plan: Plan, repo: Path, rem: Remediation = DEFAULT) -> list:
     for d in plan.wave:
         path = repo / device_file(d.name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_yaml(d.name, rem))
+        path.write_text(apply_config(path.read_text() if path.exists() else None, d.name, rem.config))
         paths.append(device_file(d.name))
     return paths
 

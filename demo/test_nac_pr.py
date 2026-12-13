@@ -53,7 +53,7 @@ def test_body_lists_every_group():
 def test_remediation_drives_yaml_title_and_done_check(tmp_path):
     from dataclasses import replace
 
-    from remediations import DEFAULT, render_yaml
+    from remediations import DEFAULT, apply_config
 
     other = replace(
         DEFAULT,
@@ -62,7 +62,7 @@ def test_remediation_drives_yaml_title_and_done_check(tmp_path):
         advisory_group="Catalyst 4500 CDP",
         config={"cdp": {"tlv": {"app": False}}},
     )
-    text = render_yaml("sw-1", other)
+    text = apply_config(None, "sw-1", other.config)
     assert "cdp:\n          tlv:\n            app: false" in text
     plan = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2, rem=other)
     assert nac_pr.pr_title(plan, other).startswith("Disable the CDP application TLV on 2 devices")
@@ -70,3 +70,16 @@ def test_remediation_drives_yaml_title_and_done_check(tmp_path):
     # files written for one remediation do not count as done for another
     assert not nac_pr.already_done(tmp_path, "sw-1", DEFAULT)
     assert nac_pr.already_done(tmp_path, "sw-1", other)
+
+
+def test_existing_device_file_gets_only_the_added_lines(tmp_path):
+    from remediations import DEFAULT, apply_config
+
+    base = (
+        "---\n# kept\niosxe:\n  devices:\n    - name: sw-1\n      configuration:\n"
+        "        system:\n          hostname: sw-1\n"
+    )
+    merged = apply_config(base, "sw-1", DEFAULT.config)
+    assert merged.startswith(base)  # comment, order and indentation untouched
+    assert merged[len(base) :] == "          http:\n            server: false\n            secure_server: false\n"
+    assert apply_config(merged, "sw-1", DEFAULT.config) == merged  # idempotent

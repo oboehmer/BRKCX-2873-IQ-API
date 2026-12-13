@@ -5,7 +5,10 @@ change in the nac-iosxe data model that mitigates them. To offer another one, ad
 id and label to the choices in demo/netbox_scripts/iq_remediation.py).
 """
 
+import io
 from dataclasses import dataclass, field
+
+from ruamel.yaml import YAML
 
 
 @dataclass(frozen=True)
@@ -61,23 +64,38 @@ REMEDIATIONS = {r.id: r for r in (WEB_UI,)}
 DEFAULT = WEB_UI
 
 
-def config_lines(config: dict, indent: int) -> list:
-    """YAML lines for a nested dict of scalars (the nac-iosxe device configuration)."""
-    lines = []
+def _yaml() -> YAML:
+    yml = YAML()  # round-trip: keeps comments and key order, so a merge shows up as only the added lines
+    yml.explicit_start = True
+    yml.indent(mapping=2, sequence=4, offset=2)
+    return yml
+
+
+def _merge(target: dict, config: dict) -> None:
     for key, value in config.items():
-        pad = " " * indent
         if isinstance(value, dict):
-            lines.append(f"{pad}{key}:")
-            lines += config_lines(value, indent + 2)
+            if not isinstance(target.get(key), dict):
+                target[key] = {}
+            _merge(target[key], value)
         else:
-            text = str(value).lower() if isinstance(value, bool) else str(value)
-            lines.append(f"{pad}{key}: {text}")
-    return lines
+            target[key] = value
 
 
-def render_yaml(name: str, rem: Remediation) -> str:
-    head = ["---", "iosxe:", "  devices:", f"    - name: {name}", "      configuration:"]
-    return "\n".join(head + config_lines(rem.config, 8)) + "\n"
+def apply_config(existing: str | None, name: str, config: dict) -> str:
+    """The device file with the configuration merged into the named device; created if there is no file."""
+    yml = _yaml()
+    doc = yml.load(existing) if existing else None
+    if not isinstance(doc, dict):
+        doc = {}
+    devices = doc.setdefault("iosxe", {}).setdefault("devices", [])
+    device = next((d for d in devices if d.get("name") == name), None)
+    if device is None:
+        device = {"name": name}
+        devices.append(device)
+    _merge(device.setdefault("configuration", {}), config)
+    out = io.StringIO()
+    yml.dump(doc, out)
+    return out.getvalue()
 
 
 def config_paths(config: dict, prefix: str = "") -> list:
