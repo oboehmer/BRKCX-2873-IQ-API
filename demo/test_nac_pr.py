@@ -48,3 +48,25 @@ def test_body_lists_every_group():
     body = nac_pr.pr_body(nac_pr.build_plan(AFFECTED, CMDB, None, wave_size=2), total=5)
     for text in ("sw-1", "Held back: change freeze", "Not in the CMDB", "Later waves", "Not expressible"):
         assert text in body
+
+
+def test_remediation_drives_yaml_title_and_done_check(tmp_path):
+    from dataclasses import replace
+
+    from remediations import DEFAULT, render_yaml
+
+    other = replace(
+        DEFAULT,
+        id="cdp-tlv",
+        action="Disable the CDP application TLV",
+        advisory_group="Catalyst 4500 CDP",
+        config={"cdp": {"tlv": {"app": False}}},
+    )
+    text = render_yaml("sw-1", other)
+    assert "cdp:\n          tlv:\n            app: false" in text
+    plan = nac_pr.build_plan(AFFECTED, CMDB, tmp_path, wave_size=2, rem=other)
+    assert nac_pr.pr_title(plan, other).startswith("Disable the CDP application TLV on 2 devices")
+    nac_pr.write_files(plan, tmp_path, other)
+    # files written for one remediation do not count as done for another
+    assert not nac_pr.already_done(tmp_path, "sw-1", DEFAULT)
+    assert nac_pr.already_done(tmp_path, "sw-1", other)

@@ -1,8 +1,8 @@
 """IQ finding -> network-as-code pull request.
 
-Finds the devices that fail the IOS-XE Web UI security advisories in Cisco IQ, joins them with the NetBox CMDB by
-serial, and prepares wave 1 as a change to the nac-iosxe YAML: the mitigation named in the advisories, the HTTP
-server disabled (`system.http.server: false`, `secure_server: false`), for each device.
+Finds the devices that fail the advisories of a remediation (see remediations.py) in Cisco IQ, joins them with the
+NetBox CMDB by serial, and prepares wave 1 as a change to the nac-iosxe YAML: the mitigation the advisories name,
+for each device. Default remediation: disable the HTTP server (IOS-XE Web UI advisories).
 
   # dry run: show the PR, change nothing
   uv run python demo/nac_pr.py --nac-repo ../nac-demo
@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 import iq_affected
+from remediations import DEFAULT, REMEDIATIONS, Remediation, config_paths, render_yaml
 from seed_netbox import FREEZE_TAG, NetBox, load_default_env, load_env
 
 from iq_api import IQClient
@@ -29,15 +30,6 @@ from iq_api import IQClient
 WAVE_SIZE = 10
 UNKNOWN_SHOWN = 10  # rows of the "not in the CMDB" table; the rest is counted
 DATA_DIR = "data/devices"
-BRANCH = "iq/disable-http-server"
-
-# Findings without a configuration mitigation, or one the nac-iosxe data model cannot express: no pull request.
-NOT_EXPRESSIBLE = [
-    'Advisories that say "no workarounds": the fix is a software upgrade (privilege escalation, arbitrary code '
-    "execution, digital signature bypass and others).",
-    "SNMP denial of service: the mitigation (restrict SNMP access) needs manual verification "
-    "and has no key in the data model.",
-]
 
 
 @dataclass
@@ -96,28 +88,16 @@ def device_file(name: str) -> str:
     return f"{DATA_DIR}/{name}.nac.yaml"
 
 
-def render_yaml(name: str) -> str:
-    return (
-        "---\n"
-        "iosxe:\n"
-        "  devices:\n"
-        f"    - name: {name}\n"
-        "      configuration:\n"
-        "        system:\n"
-        "          http:\n"
-        "            server: false\n"
-        "            secure_server: false\n"
-    )
-
-
-def already_done(repo: Path | None, name: str) -> bool:
+def already_done(repo: Path | None, name: str, rem: Remediation) -> bool:
     if repo is None:
         return False
     path = repo / device_file(name)
-    return path.exists() and "server: false" in path.read_text()
+    return path.exists() and path.read_text() == render_yaml(name, rem)
 
 
-def build_plan(affected: list, cmdb: dict, repo: Path | None, wave_size: int = WAVE_SIZE) -> Plan:
+def build_plan(
+    affected: list, cmdb: dict, repo: Path | None, wave_size: int = WAVE_SIZE, rem: Remediation = DEFAULT
+) -> Plan:
     """Split IQ's affected devices (most critical first) into wave, later, frozen, unknown, done."""
     plan = Plan()
     for asset in affected:
@@ -134,7 +114,7 @@ def build_plan(affected: list, cmdb: dict, repo: Path | None, wave_size: int = W
         dev.in_cmdb = True
         for key, value in facts.items():
             setattr(dev, key, value)
-        dev.done = already_done(repo, dev.name)
+        dev.done = already_done(repo, dev.name, rem)
         if dev.done:
             plan.done.append(dev)
         elif dev.frozen:
@@ -154,20 +134,19 @@ def reviewers(plan: Plan) -> list:
     return sorted({d.reviewer for d in plan.wave if d.reviewer})
 
 
-def pr_title(plan: Plan) -> str:
-    return f"Disable the HTTP server on {len(plan.wave)} devices (IQ Web UI advisories, wave 1)"
+def pr_title(plan: Plan, rem: Remediation = DEFAULT) -> str:
+    return f"{rem.action} on {len(plan.wave)} devices ({rem.title_scope}, wave 1)"
 
 
-def pr_body(plan: Plan, total: int) -> str:
+def pr_body(plan: Plan, total: int, rem: Remediation = DEFAULT) -> str:
     lines = [
         "## Why",
         f"Cisco IQ reports {total} devices that are vulnerable to "
-        f"{len(iq_affected.ADVISORIES)} IOS-XE Web UI advisories "
-        "(all HIGH). Cisco names one mitigation until the software is upgraded: disable the HTTP server feature. "
+        f"{len(rem.advisories)} {rem.advisory_group} advisories. {rem.mitigation} "
         f"This pull request applies it to wave 1, the {len(plan.wave)} most important devices that the CMDB says "
         "may change now.",
         "",
-        "Advisories: " + ", ".join(sorted(iq_affected.ADVISORIES.values())),
+        "Advisories: " + ", ".join(sorted(rem.advisories.values())),
         "",
         "## Wave 1",
         "| Device | Serial | Model | IQ importance | Advisories | Owner | Service | Deploy window |",
@@ -180,11 +159,10 @@ def pr_body(plan: Plan, total: int) -> str:
         )
     lines += [
         "",
-        "Each device gets `system.http.server: false` and `system.http.secure_server: false` in the nac-iosxe data "
+        "Each device gets " + " and ".join(f"`{path}`" for path in config_paths(rem.config)) + " in the nac-iosxe data "
         "model. CI validates the files against the nac-iosxe schema.",
         "",
-        "**Impact:** this also turns off the Web UI and everything that uses the HTTP(S) server, such as RESTCONF. "
-        "Owners: confirm that nothing you run depends on it. The permanent fix is the software upgrade.",
+        f"**Impact:** {rem.impact}",
         "",
     ]
     if plan.frozen:
@@ -216,16 +194,16 @@ def pr_body(plan: Plan, total: int) -> str:
     if plan.later:
         lines += [f"## Later waves ({len(plan.later)})", "Eligible, not in this wave.", ""]
     lines += ["## Not expressible in the data model", "No pull request for these IQ findings, review them manually:"]
-    lines += [f"- {item}" for item in NOT_EXPRESSIBLE]
+    lines += [f"- {item}" for item in rem.not_expressible]
     return "\n".join(lines) + "\n"
 
 
-def write_files(plan: Plan, repo: Path) -> list:
+def write_files(plan: Plan, repo: Path, rem: Remediation = DEFAULT) -> list:
     paths = []
     for d in plan.wave:
         path = repo / device_file(d.name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(render_yaml(d.name))
+        path.write_text(render_yaml(d.name, rem))
         paths.append(device_file(d.name))
     return paths
 
@@ -234,18 +212,18 @@ def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True)
 
 
-def open_pr(plan: Plan, total: int, repo: Path, paths: list) -> None:
-    git(repo, "checkout", "-B", BRANCH)
+def open_pr(plan: Plan, total: int, repo: Path, paths: list, rem: Remediation = DEFAULT) -> None:
+    git(repo, "checkout", "-B", rem.branch)
     git(repo, "add", "--", *paths)
-    git(repo, "commit", "-m", pr_title(plan))
-    git(repo, "push", "--force-with-lease", "-u", "origin", BRANCH)
-    cmd = ["gh", "pr", "create", "--title", pr_title(plan), "--body-file", "-", "--head", BRANCH]
+    git(repo, "commit", "-m", pr_title(plan, rem))
+    git(repo, "push", "--force-with-lease", "-u", "origin", rem.branch)
+    cmd = ["gh", "pr", "create", "--title", pr_title(plan, rem), "--body-file", "-", "--head", rem.branch]
     for label in owner_labels(plan):
         subprocess.run(["gh", "label", "create", label, "--force"], cwd=repo, check=True, capture_output=True)
         cmd += ["--label", label]
     for who in reviewers(plan):
         cmd += ["--reviewer", who]
-    subprocess.run(cmd, cwd=repo, input=pr_body(plan, total), text=True, check=True)
+    subprocess.run(cmd, cwd=repo, input=pr_body(plan, total, rem), text=True, check=True)
 
 
 def main() -> None:
@@ -253,6 +231,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--env", help="extra env file; .env and demo/local/.env load automatically")
     ap.add_argument("--nac-repo", help="local checkout of the network-as-code repository")
+    ap.add_argument("--remediation", choices=sorted(REMEDIATIONS), default=DEFAULT.id)
     ap.add_argument("--wave-size", type=int, default=WAVE_SIZE)
     ap.add_argument("--write", action="store_true", help="write the YAML files into --nac-repo")
     ap.add_argument("--pr", action="store_true", help="also branch, commit, push and open the pull request")
@@ -264,13 +243,14 @@ def main() -> None:
     if args.write and not args.nac_repo:
         ap.error("--write and --pr need --nac-repo")
     repo = Path(args.nac_repo).resolve() if args.nac_repo else None
+    rem = REMEDIATIONS[args.remediation]
 
     with IQClient() as iq:
-        affected = iq_affected.affected_devices(iq)
+        affected = iq_affected.affected_devices(iq, rem.advisories)
     cmdb = cmdb_index(NetBox(os.environ["NETBOX_URL"], os.environ["NETBOX_TOKEN"]))
-    plan = build_plan(affected, cmdb, repo, args.wave_size)
+    plan = build_plan(affected, cmdb, repo, args.wave_size, rem)
 
-    print(f"IQ: {len(affected)} devices fail at least one of {len(iq_affected.ADVISORIES)} Web UI advisories")
+    print(f"IQ: {len(affected)} devices fail at least one of {len(rem.advisories)} {rem.advisory_group} advisories")
     print(
         f"wave {len(plan.wave)}, later {len(plan.later)}, frozen {len(plan.frozen)}, "
         f"no CMDB entry {len(plan.unknown)}, already done {len(plan.done)}\n"
@@ -278,14 +258,15 @@ def main() -> None:
     if not plan.wave:
         print("Nothing to change.")
         return
-    print(f"# {pr_title(plan)}\nlabels: {', '.join(owner_labels(plan))}\nreviewers: {', '.join(reviewers(plan))}\n")
-    print(pr_body(plan, len(affected)))
+    print(f"# {pr_title(plan, rem)}\nlabels: {', '.join(owner_labels(plan))}")
+    print(f"reviewers: {', '.join(reviewers(plan))}\n")
+    print(pr_body(plan, len(affected), rem))
     if args.write:
         assert repo is not None  # checked above
-        paths = write_files(plan, repo)
+        paths = write_files(plan, repo, rem)
         print(f"wrote {len(paths)} files under {repo / DATA_DIR}")
         if args.pr:
-            open_pr(plan, len(affected), repo, paths)
+            open_pr(plan, len(affected), repo, paths, rem)
 
 
 if __name__ == "__main__":

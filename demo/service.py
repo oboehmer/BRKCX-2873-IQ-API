@@ -5,7 +5,7 @@ output and the pull request URL. Stdlib only. Run it on the laptop:
 
   uv run python demo/service.py --nac-repo ../BRKCX-2873-nac-demo
 
-  POST /run   {"wave_size": 10, "dry_run": true}   header X-Demo-Key: <DEMO_SERVICE_KEY>
+  POST /run   {"remediation": "<id>", "wave_size": 10, "dry_run": true}   header X-Demo-Key: <DEMO_SERVICE_KEY>
 """
 
 import argparse
@@ -19,6 +19,7 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from remediations import DEFAULT, REMEDIATIONS
 from seed_netbox import load_default_env, load_env
 
 HERE = Path(__file__).resolve().parent
@@ -26,11 +27,11 @@ LOCK = threading.Lock()  # one run at a time: runs share the nac repo checkout
 PR_URL = re.compile(r"https://github\.com/\S+/pull/\d+")
 
 
-def run_integration(cfg: argparse.Namespace, wave_size: int, dry_run: bool) -> dict:
+def run_integration(cfg: argparse.Namespace, remediation: str, wave_size: int, dry_run: bool) -> dict:
     cmd = [sys.executable, str(HERE / "nac_pr.py"), "--nac-repo", cfg.nac_repo]
     if cfg.env:
         cmd += ["--env", cfg.env]
-    cmd += ["--wave-size", str(wave_size)] + ([] if dry_run else ["--pr"])
+    cmd += ["--remediation", remediation, "--wave-size", str(wave_size)] + ([] if dry_run else ["--pr"])
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
     output = proc.stdout + proc.stderr
     match = None if dry_run else PR_URL.search(proc.stdout)
@@ -60,14 +61,17 @@ def make_handler(cfg: argparse.Namespace, key: str) -> type[BaseHTTPRequestHandl
             try:
                 length = int(self.headers.get("Content-Length", 0))
                 req = json.loads(self.rfile.read(length) or b"{}")
+                remediation = str(req.get("remediation", DEFAULT.id))
                 wave_size = int(req.get("wave_size", 10))
                 dry_run = bool(req.get("dry_run", True))
             except (ValueError, TypeError):
                 return self._send(400, {"error": "bad request"})
+            if remediation not in REMEDIATIONS:
+                return self._send(400, {"error": f"unknown remediation {remediation}"})
             if not LOCK.acquire(blocking=False):
                 return self._send(409, {"error": "a run is already in progress"})
             try:
-                self._send(200, run_integration(cfg, wave_size, dry_run))
+                self._send(200, run_integration(cfg, remediation, wave_size, dry_run))
             except subprocess.TimeoutExpired:
                 self._send(504, {"error": "timed out"})
             finally:

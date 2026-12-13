@@ -8,25 +8,34 @@ import os
 import urllib.error
 import urllib.request
 
-from extras.scripts import BooleanVar, IntegerVar, Script
+from extras.scripts import BooleanVar, ChoiceVar, IntegerVar, Script
+
+# Keep in sync with REMEDIATIONS in demo/remediations.py (this script runs inside NetBox and cannot import it).
+REMEDIATIONS = [
+    ("iosxe-web-ui-http-server", "IOS-XE Web UI advisories: disable the HTTP server"),
+]
 
 
 class IQRemediation(Script):
     class Meta:
-        name = "Cisco IQ: propose Web UI remediation"
+        name = "Cisco IQ: propose remediation"
         description = (
-            "Finds devices that fail the IOS-XE Web UI advisories in Cisco IQ, ranks them by IQ importance, "
-            "skips devices tagged change-freeze, and opens a pull request that disables the HTTP server."
+            "Finds devices that fail the Cisco IQ advisories of the chosen remediation, ranks them by IQ "
+            "importance, skips devices tagged change-freeze, and opens a pull request with the configuration "
+            "change in the network-as-code repository."
         )
         commit_default = False
         scheduling_enabled = True
 
+    remediation = ChoiceVar(choices=REMEDIATIONS, description="Which advisories and which fix")
     wave_size = IntegerVar(description="Devices in this wave", default=10, min_value=1, max_value=50)
     dry_run = BooleanVar(description="Show the plan only, open no pull request", default=True, required=False)
 
     def run(self, data, commit):
         url = os.environ["DEMO_SERVICE_URL"].rstrip("/") + "/run"
-        body = json.dumps({"wave_size": data["wave_size"], "dry_run": bool(data["dry_run"])}).encode()
+        body = json.dumps(
+            {"remediation": data["remediation"], "wave_size": data["wave_size"], "dry_run": bool(data["dry_run"])}
+        ).encode()
         req = urllib.request.Request(  # noqa: S310
             url, body, {"Content-Type": "application/json", "X-Demo-Key": os.environ["DEMO_SERVICE_KEY"]}
         )
