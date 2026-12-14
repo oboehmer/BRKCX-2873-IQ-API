@@ -83,3 +83,14 @@ def test_existing_device_file_gets_only_the_added_lines(tmp_path):
     assert merged.startswith(base)  # comment, order and indentation untouched
     assert merged[len(base) :] == "          http:\n            server: false\n            secure_server: false\n"
     assert apply_config(merged, "sw-1", DEFAULT.config) == merged  # idempotent
+
+
+def test_pr_state_never_duplicates():
+    assert nac_pr.pr_state("", False) == "opened"
+    assert nac_pr.pr_state("https://github.com/o/r/pull/1", False) == "updated"
+    assert nac_pr.pr_state("https://github.com/o/r/pull/1", True) == "unchanged"
+
+
+def test_pr_body_has_a_back_out():
+    body = nac_pr.pr_body(nac_pr.build_plan(AFFECTED, CMDB, None, wave_size=2), total=5)
+    assert "**Back-out:** revert this pull request" in body

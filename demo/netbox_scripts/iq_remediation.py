@@ -52,7 +52,9 @@ class IQRemediation(Script):
             if line.startswith(("IQ:", "wave ")):
                 self.log_info(line)
         if result["pr_url"]:
-            self.log_success(f"Pull request opened: {result['pr_url']}")
+            state = result.get("pr_state") or "opened"
+            note = {"unchanged": " (already open and up to date, nothing duplicated)", "updated": " (open PR updated)"}
+            self.log_success(f"Pull request {state}: {result['pr_url']}{note.get(state, '')}")
         elif result["ok"]:
             self.log_success("Dry run complete, no pull request opened.")
         else:

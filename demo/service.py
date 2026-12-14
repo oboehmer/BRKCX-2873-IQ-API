@@ -24,7 +24,7 @@ from seed_netbox import load_default_env, load_env
 
 HERE = Path(__file__).resolve().parent
 LOCK = threading.Lock()  # one run at a time: runs share the nac repo checkout
-PR_URL = re.compile(r"https://github\.com/\S+/pull/\d+")
+PR_LINE = re.compile(r"^Pull request (opened|updated|unchanged): (https://\S+)$", re.MULTILINE)
 
 
 def run_integration(cfg: argparse.Namespace, remediation: str, wave_size: int, dry_run: bool) -> dict:
@@ -34,12 +34,13 @@ def run_integration(cfg: argparse.Namespace, remediation: str, wave_size: int, d
     cmd += ["--remediation", remediation, "--wave-size", str(wave_size)] + ([] if dry_run else ["--pr"])
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=600, check=False)
     output = proc.stdout + proc.stderr
-    match = None if dry_run else PR_URL.search(proc.stdout)
+    match = None if dry_run else PR_LINE.search(proc.stdout)
     return {
         "ok": proc.returncode == 0,
         "dry_run": dry_run,
         "output": output,
-        "pr_url": match.group(0) if match else None,
+        "pr_state": match.group(1) if match else None,
+        "pr_url": match.group(2) if match else None,
     }
 
 

@@ -21,6 +21,7 @@ class Remediation:
     config: dict  # nac-iosxe device configuration written into each device file
     mitigation: str  # what the advisories say, for the PR text
     impact: str
+    backout: str  # how to undo it (the 'what if' of the change)
     branch: str
     not_expressible: list = field(default_factory=list)  # IQ findings that get no pull request
 
@@ -50,6 +51,11 @@ WEB_UI = Remediation(
     impact=(
         "this also turns off the Web UI and everything that uses the HTTP(S) server, such as RESTCONF. "
         "Owners: confirm that nothing you run depends on it. The permanent fix is the software upgrade."
+    ),
+    backout=(
+        "revert this pull request and deploy again; the next apply turns the HTTP server back on. "
+        "In an emergency, `ip http server` and `ip http secure-server` on the device do the same, but the next "
+        "apply removes them again."
     ),
     branch="iq/disable-http-server",
     not_expressible=[

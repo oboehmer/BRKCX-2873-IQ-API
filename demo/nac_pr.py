@@ -167,6 +167,8 @@ def pr_body(plan: Plan, total: int, rem: Remediation = DEFAULT) -> str:
         "",
         f"**Impact:** {rem.impact}",
         "",
+        f"**Back-out:** {rem.backout}",
+        "",
     ]
     if plan.frozen:
         lines += [
@@ -215,18 +217,76 @@ def git(repo: Path, *args: str) -> None:
     subprocess.run(["git", "-C", str(repo), *args], check=True)
 
 
-def open_pr(plan: Plan, total: int, repo: Path, paths: list, rem: Remediation = DEFAULT) -> None:
+def git_out(repo: Path, *args: str) -> str:
+    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, check=False).stdout.strip()
+
+
+def base_branch(repo: Path) -> str:
+    """The default branch (origin/HEAD), main if unknown."""
+    ref = git_out(repo, "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
+    return ref.split("/", 1)[1] if "/" in ref else "main"
+
+
+def sync_base(repo: Path) -> None:
+    """Start from the up-to-date default branch, so merged waves count as done and open ones do not."""
+    if git_out(repo, "status", "--porcelain", "--untracked-files=no"):
+        raise SystemExit(f"{repo} has uncommitted changes; commit or discard them first")
+    base = base_branch(repo)
+    git(repo, "checkout", base)
+    git(repo, "pull", "--ff-only", "-q")
+
+
+def pr_state(existing_url: str, unchanged: bool) -> str:
+    """What happens to the pull request: opened, updated (new commit or text) or unchanged (an open one is current)."""
+    if not existing_url:
+        return "opened"
+    return "unchanged" if unchanged else "updated"
+
+
+def open_pr(plan: Plan, total: int, repo: Path, paths: list, rem: Remediation = DEFAULT) -> str:
+    """Open the pull request, or bring the open one for this remediation up to date. Returns its URL."""
+    base = base_branch(repo)
+    existing = subprocess.run(
+        ["gh", "pr", "list", "--head", rem.branch, "--state", "open", "--json", "url", "-q", ".[0].url"],
+        cwd=repo,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    git(repo, "fetch", "-q", "origin")
     git(repo, "checkout", "-B", rem.branch)
     git(repo, "add", "--", *paths)
-    git(repo, "commit", "-m", pr_title(plan, rem))
-    git(repo, "push", "--force-with-lease", "-u", "origin", rem.branch)
-    cmd = ["gh", "pr", "create", "--title", pr_title(plan, rem), "--body-file", "-", "--head", rem.branch]
-    for label in owner_labels(plan):
+    remote = f"origin/{rem.branch}"
+    on_remote = bool(git_out(repo, "branch", "-r", "--list", remote))
+    same = on_remote and subprocess.run(["git", "-C", str(repo), "diff", "--cached", "--quiet", remote]).returncode == 0
+    if not same:
+        git(repo, "commit", "-m", pr_title(plan, rem))
+        git(repo, "push", "--force-with-lease", "-u", "origin", rem.branch)
+    labels = owner_labels(plan)
+    for label in labels:
         subprocess.run(["gh", "label", "create", label, "--force"], cwd=repo, check=True, capture_output=True)
-        cmd += ["--label", label]
-    for who in reviewers(plan):
-        cmd += ["--reviewer", who]
-    subprocess.run(cmd, cwd=repo, input=pr_body(plan, total, rem), text=True, check=True)
+    body = pr_body(plan, total, rem)
+    if existing:
+        edit = ["gh", "pr", "edit", existing, "--title", pr_title(plan, rem), "--body-file", "-"]
+        for label in labels:
+            edit += ["--add-label", label]
+        subprocess.run(edit, cwd=repo, input=body, text=True, check=True, capture_output=True)
+        url = existing
+    else:
+        cmd = ["gh", "pr", "create", "--title", pr_title(plan, rem), "--body-file", "-", "--head", rem.branch]
+        for label in labels:
+            cmd += ["--label", label]
+        for who in reviewers(plan):
+            cmd += ["--reviewer", who]
+        url = (
+            subprocess.run(cmd, cwd=repo, input=body, text=True, check=True, capture_output=True)
+            .stdout.strip()
+            .splitlines()[-1]
+        )
+    git(repo, "checkout", "-f", base)  # the branch is on GitHub now; leave the checkout on the default branch
+    state = pr_state(existing, same)
+    print(f"Pull request {state}: {url}")
+    return url
 
 
 def main() -> None:
@@ -248,6 +308,8 @@ def main() -> None:
     repo = Path(args.nac_repo).resolve() if args.nac_repo else None
     rem = REMEDIATIONS[args.remediation]
 
+    if repo is not None and (args.write or args.pr):
+        sync_base(repo)
     with IQClient() as iq:
         affected = iq_affected.affected_devices(iq, rem.advisories)
     cmdb = cmdb_index(NetBox(os.environ["NETBOX_URL"], os.environ["NETBOX_TOKEN"]))
